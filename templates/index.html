@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<!--
+  Mini Sokoban Solver (Project P49) — Frontend Markup
+  Course:      Artificial Intelligence Lab (AL351), University of Central Punjab
+  Group:       G19 (Section E20) | Members: Mahtab Noor, Alman Aman
+  Description: Browser interface for selecting/entering mini Sokoban puzzles,
+               invoking Python AI search solvers via Flask, replaying solutions
+               step-by-step, comparing BFS/IDS/GBFS/A*, and playing manually
+               against the A* baseline.
+  Note:        Includes Solver + Replay (core) and optional Play Manually (Human vs. AI) mode.
+               Uses clean HTML5 and loads local assets served by Flask.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini Sokoban Solver — AL351 AI Lab (Group G19)</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="2" width="20" height="20" rx="4" stroke="currentColor" stroke-width="2"/>
+            <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Mini Sokoban Solver</h1>
+          <p class="subtitle">Project P49 · AL351 Artificial Intelligence Lab · Group G19 (Section E20)</p>
+        </div>
+      </div>
+
+      <div id="server-status" class="status-pill status-checking" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="server-status-text">Checking backend...</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Honest notice displayed only when Flask backend is unreachable -->
+    <div id="connection-banner" class="notice-banner notice-warning" role="status" hidden>
+      <strong>Python backend not connected.</strong>
+      Start the local Flask server (<code>python app.py</code>) and open
+      <code>http://127.0.0.1:5000</code> to load preset levels and run BFS, IDS, GBFS, or A*.
+      You can still preview custom XSB grids locally below.
+    </div>
+
+    <div class="layout">
+      <!-- Left Sidebar: Controls -->
+      <aside class="panel control-panel" aria-label="Puzzle and Solver Controls">
+        <section class="control-section">
+          <h2 class="section-title">1. Puzzle Input</h2>
+
+          <div class="segmented-tabs" role="tablist" aria-label="Level source">
+            <button
+              id="tab-preset"
+              type="button"
+              class="tab-btn active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="preset-panel"
+            >Preset Levels</button>
+            <button
+              id="tab-custom"
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="custom-panel"
+            >Custom XSB</button>
+          </div>
+
+          <div id="preset-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-preset">
+            <label for="level-select" class="field-label">Select Mini Level</label>
+            <select id="level-select" class="select-input">
+              <option value="">Waiting for backend levels...</option>
+            </select>
+            <p id="level-meta" class="field-hint">Levels load automatically from Python (Flask).</p>
+          </div>
+
+          <div id="custom-panel" class="tab-panel" role="tabpanel" aria-labelledby="tab-custom" hidden>
+            <label for="custom-xsb" class="field-label">Paste XSB Grid</label>
+            <textarea
+              id="custom-xsb"
+              class="xsb-textarea"
+              rows="7"
+              spellcheck="false"
+              placeholder="#####&#10;#   #&#10;#@$.#&#10;#   #&#10;#####"
+            ></textarea>
+            <p class="field-hint">
+              Symbols: <code>#</code> wall, space floor, <code>@</code> player, <code>+</code> player on goal,
+              <code>$</code> box, <code>.</code> goal, <code>*</code> box on goal.
+            </p>
+            <div class="inline-actions">
+              <button id="btn-load-sample" type="button" class="btn btn-subtle btn-sm">Insert Sample</button>
+              <button id="btn-preview-custom" type="button" class="btn btn-secondary btn-sm">Load &amp; Preview</button>
+            </div>
+          </div>
+        </section>
+
+        <hr class="divider">
+
+        <section class="control-section">
+          <h2 class="section-title">2. AI Search Settings</h2>
+
+          <label for="algorithm-select" class="field-label">Algorithm</label>
+          <select id="algorithm-select" class="select-input">
+            <option value="bfs">BFS — Breadth-First Search</option>
+            <option value="ids">IDS — Iterative Deepening Search</option>
+            <option value="gbfs">GBFS — Greedy Best-First Search</option>
+            <option value="astar" selected>A* — A-Star Search (Manhattan h)</option>
+          </select>
+
+          <div class="toggle-row">
+            <div>
+              <label for="deadlock-toggle" class="field-label toggle-title">Deadlock Pruning</label>
+              <p class="field-hint compact">Skip static non-goal corner box traps.</p>
+            </div>
+            <label class="switch" aria-label="Toggle static corner deadlock pruning">
+              <input id="deadlock-toggle" type="checkbox" checked>
+              <span class="slider"></span>
+              <span id="deadlock-label" class="switch-state">ON</span>
+            </label>
+          </div>
+        </section>
+
+        <hr class="divider">
+
+        <section class="control-section">
+          <h2 class="section-title">3. Execute Solver</h2>
+          <div class="button-stack">
+            <button id="btn-solve" type="button" class="btn btn-primary">Solve Selected</button>
+            <button id="btn-compare" type="button" class="btn btn-secondary">Run All 4 &amp; Compare</button>
+          </div>
+          <p class="field-hint compact">
+            Mode: <strong>Solver + Replay</strong> or <strong>Play Manually (Human vs. AI)</strong>. Compare runs all 4 AI solvers on the same board.
+          </p>
+        </section>
+      </aside>
+
+      <!-- Right Workspace: Board, Manual Play, Replay & Single-Solve Summary -->
+      <div class="workspace">
+        <div id="alert-box" class="alert-box" role="alert" aria-live="assertive" hidden></div>
+
+        <!-- Board Card -->
+        <section class="panel board-panel" aria-label="Sokoban Puzzle Board">
+          <div class="board-header">
+            <div>
+              <h2 id="board-level-title" class="panel-title">No Level Loaded</h2>
+              <p id="board-caption" class="panel-caption">Interactive solution replay board</p>
+            </div>
+
+            <div class="stat-pills">
+              <div class="stat-pill">
+                <span class="stat-label">Step</span>
+                <span id="stat-step" class="stat-value">0 / 0</span>
+              </div>
+              <div class="stat-pill">
+                <span class="stat-label">Moves</span>
+                <span id="stat-moves" class="stat-value">0</span>
+              </div>
+              <div class="stat-pill">
+                <span class="stat-label">Pushes</span>
+                <span id="stat-pushes" class="stat-value">0</span>
+              </div>
+              <div class="stat-pill">
+                <span class="stat-label">Status</span>
+                <span id="stat-status" class="stat-value">Ready</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="board-mode-row" role="tablist" aria-label="Board interaction mode">
+            <button
+              id="btn-mode-solver"
+              type="button"
+              class="mode-btn active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="replay-panel"
+            >Solver + Replay</button>
+            <button
+              id="btn-mode-play"
+              type="button"
+              class="mode-btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="play-panel"
+            >Play Manually (Human vs. AI)</button>
+          </div>
+
+          <div class="board-stage">
+            <div id="board-empty" class="board-empty">
+              Select a preset level once the backend starts, or switch to
+              <strong>Custom XSB</strong> to preview a puzzle right away.
+            </div>
+            <div id="board-grid" class="board-grid" role="grid" aria-label="Sokoban grid" hidden></div>
+          </div>
+
+          <ul class="tile-legend" aria-label="Board symbol legend">
+            <li><span class="legend-swatch sw-wall" aria-hidden="true"></span>Wall (<code>#</code>)</li>
+            <li><span class="legend-swatch sw-player" aria-hidden="true"></span>Player (<code>@</code>)</li>
+            <li><span class="legend-swatch sw-box" aria-hidden="true"></span>Box (<code>$</code>)</li>
+            <li><span class="legend-swatch sw-goal" aria-hidden="true"></span>Goal (<code>.</code>)</li>
+            <li><span class="legend-swatch sw-box-goal" aria-hidden="true"></span>Box on Goal (<code>*</code>)</li>
+            <li><span class="legend-swatch sw-pushed" aria-hidden="true"></span>Pushed This Step</li>
+            <li><span class="legend-swatch sw-deadlock" aria-hidden="true"></span>Corner Deadlock</li>
+          </ul>
+        </section>
+
+        <!-- Manual Play Controls Card (Human vs. AI) -->
+        <section id="play-panel" class="panel play-panel" role="tabpanel" aria-labelledby="btn-mode-play" hidden>
+          <div class="play-top">
+            <div class="dpad" aria-label="Directional movement controls">
+              <span class="dpad-spacer" aria-hidden="true"></span>
+              <button type="button" class="dpad-btn" data-dir="u" aria-label="Move Up">↑</button>
+              <span class="dpad-spacer" aria-hidden="true"></span>
+              <button type="button" class="dpad-btn" data-dir="l" aria-label="Move Left">←</button>
+              <button type="button" class="dpad-btn" data-dir="d" aria-label="Move Down">↓</button>
+              <button type="button" class="dpad-btn" data-dir="r" aria-label="Move Right">→</button>
+            </div>
+
+            <div class="play-actions-col">
+              <div class="play-actions">
+                <button id="btn-play-undo" type="button" class="btn btn-subtle btn-sm" disabled>Undo (Z)</button>
+                <button id="btn-play-reset" type="button" class="btn btn-subtle btn-sm" disabled>Reset (R)</button>
+                <button id="btn-play-compare" type="button" class="btn btn-secondary btn-sm">Compare vs. A*</button>
+                <button id="btn-play-solve-here" type="button" class="btn btn-primary btn-sm">Solve from Here</button>
+              </div>
+              <p id="play-feedback" class="play-feedback">
+                Keys: Arrow keys or WASD to move · Z to undo · R to reset.
+              </p>
+            </div>
+          </div>
+
+          <div class="play-scoreboard" aria-label="Human vs. AI comparison">
+            <div class="score-card">
+              <span class="score-label">You (Human)</span>
+              <strong id="play-human-score">0 moves · 0 pushes</strong>
+            </div>
+            <div class="score-card">
+              <span class="score-label">AI Baseline (A*)</span>
+              <strong id="play-ai-score">Not run yet</strong>
+            </div>
+            <div class="score-card score-card-verdict">
+              <span class="score-label">Comparison</span>
+              <strong id="play-score-verdict">Solve or click Compare vs. A*</strong>
+            </div>
+          </div>
+
+          <div class="action-header">
+            <span class="field-label compact">Your Move History</span>
+            <span id="play-move-count" class="field-hint compact">0 moves · 0 pushes</span>
+          </div>
+          <div id="play-ribbon" class="action-ribbon" aria-label="Manual move history">
+            <span class="empty-inline">Press Arrow keys, WASD, or the D-pad buttons to start playing.</span>
+          </div>
+        </section>
+
+        <!-- Replay Controls Card -->
+        <section id="replay-panel" class="panel replay-panel" role="tabpanel" aria-labelledby="btn-mode-solver">
+          <div class="replay-top">
+            <div class="replay-buttons">
+              <button id="btn-reset" type="button" class="icon-btn" title="Reset to start" aria-label="Reset replay to start" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M6 5h2v14H6V5zm3.5 7L19 18.5V5.5L9.5 12z"/>
+                </svg>
+              </button>
+              <button id="btn-prev" type="button" class="icon-btn" title="Step back" aria-label="Step back one move" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M15.4 5.4L8.8 12l6.6 6.6-1.4 1.4L6 12l8-8 1.4 1.4z"/>
+                </svg>
+              </button>
+              <button id="btn-play" type="button" class="btn btn-primary btn-play" disabled>
+                <svg id="play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7L8 5z"/>
+                </svg>
+                <svg id="pause-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+                  <path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/>
+                </svg>
+                <span id="play-text">Play</span>
+              </button>
+              <button id="btn-next" type="button" class="icon-btn" title="Step forward" aria-label="Step forward one move" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M8.6 18.6L15.2 12 8.6 5.4 10 4l8 8-8 8-1.4-1.4z"/>
+                </svg>
+              </button>
+              <button id="btn-end" type="button" class="icon-btn" title="Jump to end" aria-label="Jump to final state" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M16 5h2v14h-2V5zM5 5.5v13L14.5 12 5 5.5z"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="speed-control">
+              <label for="speed-slider" class="speed-label">Speed:</label>
+              <input id="speed-slider" type="range" min="80" max="900" step="20" value="340">
+              <span id="speed-value" class="speed-value">340 ms/step</span>
+            </div>
+          </div>
+
+          <div class="scrubber-row">
+            <label for="replay-scrubber" class="sr-only">Replay position</label>
+            <input id="replay-scrubber" type="range" min="0" max="0" value="0" disabled>
+          </div>
+
+          <div class="action-header">
+            <span class="field-label compact">Action Sequence</span>
+            <span id="action-legend-count" class="field-hint compact">Lowercase = walk (u/d/l/r) · Uppercase = push (U/D/L/R)</span>
+          </div>
+          <div id="action-ribbon" class="action-ribbon" aria-label="Move and push sequence">
+            <span class="empty-inline">Solve a puzzle to inspect and click through individual moves and pushes.</span>
+          </div>
+        </section>
+
+        <!-- Single Solve Summary -->
+        <section id="result-summary" class="panel summary-panel" aria-label="Active Solution Metrics" hidden>
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="summary-label">Algorithm</span>
+              <strong id="res-algo">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Result</span>
+              <strong id="res-status">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Deadlock Pruning</span>
+              <strong id="res-pruning">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Total Moves</span>
+              <strong id="res-moves">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Total Pushes</span>
+              <strong id="res-pushes">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Nodes Expanded</span>
+              <strong id="res-nodes">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Runtime (ms)</span>
+              <strong id="res-time">—</strong>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Optimal?</span>
+              <strong id="res-optimal">—</strong>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Comparison Table Section -->
+    <section class="panel comparison-panel" aria-label="Algorithm Comparison Results">
+      <div class="comparison-header">
+        <div>
+          <h2 class="panel-title">Algorithm Comparison (BFS · IDS · GBFS · A*)</h2>
+          <p id="comparison-note" class="panel-caption">
+            Click <strong>Run All 4 &amp; Compare</strong> to benchmark every solver on the current board.
+          </p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="comparison-table">
+          <thead>
+            <tr>
+              <th scope="col">Algorithm</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="num">Moves</th>
+              <th scope="col" class="num">Pushes</th>
+              <th scope="col" class="num">Nodes Expanded</th>
+              <th scope="col" class="num">Time (ms)</th>
+              <th scope="col" class="center">Optimal?</th>
+              <th scope="col" class="center">Action</th>
+            </tr>
+          </thead>
+          <tbody id="comparison-tbody">
+            <tr>
+              <td colspan="8" class="empty-cell">No comparison run yet. Load a puzzle and click <strong>Run All 4 &amp; Compare</strong>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>
+      Mini Sokoban Solver (P49) · Artificial Intelligence Lab (AL351) · Group G19 (Mahtab Noor &amp; Alman Aman) ·
+      University of Central Punjab, Lahore
+    </p>
+  </footer>
+</body>
+</html>
